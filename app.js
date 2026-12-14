@@ -113,55 +113,116 @@
     return { good, total: days.length, g: days.length ? good / days.length : 0 };
   }
 
+  // Bộ sinh số ngẫu nhiên có hạt giống: cây giữ nguyên dáng giữa các lần vẽ.
+  function rng(seed) {
+    return () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  }
+
+  const PAL = {
+    green: { deep: "#0f2a1c", dark: "#18402b", mid: "#245a3c", light: "#357552", tip: "#558a5e", twig: "#3b2a1c" },
+    yellow: { deep: "#2a2e12", dark: "#434a1d", mid: "#626b2b", light: "#848b3f", tip: "#b8b465", twig: "#4a3820" },
+  };
+
+  // Một nhánh lá kim: cành chính là đường cong bậc hai, lá kim mọc hai bên và hướng ra ngoài.
+  function spray(out, x0, y0, x1, y1, sag, len, rand, opts = {}) {
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag;
+    const dist = Math.hypot(x1 - x0, y1 - y0);
+    const steps = Math.max(5, Math.round(dist / (opts.gap || 2.4)));
+    const from = opts.from ?? 0.1, to = opts.to ?? 1;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      if (t < from || t > to) continue;
+      const u = 1 - t;
+      const px = u * u * x0 + 2 * u * t * mx + t * t * x1;
+      const py = u * u * y0 + 2 * u * t * my + t * t * y1;
+      const tx = 2 * u * (mx - x0) + 2 * t * (x1 - mx);
+      const ty = 2 * u * (my - y0) + 2 * t * (y1 - my);
+      const a = Math.atan2(ty, tx);
+      const L = len * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.15))) * (0.8 + 0.4 * rand());
+      for (const side of [-1, 1]) {
+        const an = a + side * (0.7 + 0.45 * rand());
+        const dx = Math.cos(an) * L, dy = Math.sin(an) * L + L * 0.22;
+        out.push(`M${px.toFixed(1)} ${py.toFixed(1)}l${dx.toFixed(1)} ${dy.toFixed(1)}`);
+      }
+    }
+    if ((opts.to ?? 1) === 1) {
+      for (let k = 0; k < 3; k++) {
+        const a = Math.atan2(y1 - my, x1 - mx) + (k - 1) * 0.35;
+        out.push(`M${x1.toFixed(1)} ${y1.toFixed(1)}l${(Math.cos(a) * len * 0.7).toFixed(1)} ${(Math.sin(a) * len * 0.7).toFixed(1)}`);
+      }
+    }
+  }
+
   function drawTree(g, yellow) {
     treeBody.replaceChildren();
-    tiers = [];
+    const P = yellow ? PAL.yellow : PAL.green;
+    const rand = rng(20261223);
     const cx = 200, base = 458;
-    const needle = yellow ? "#7f8a3c" : "#2f6b4f";
-    const shade = yellow ? "#5f6a2a" : "#1f4b37";
-    const light = yellow ? "#a3a650" : "#4b8a68";
-
-    if (g < 0.05) {
-      // Cây con vừa nảy mầm
-      treeBody.append(el("path", { d: `M${cx} ${base} C ${cx - 2} 430, ${cx + 2} 415, ${cx} 400`, stroke: "#5b4a2d", "stroke-width": 4, fill: "none", "stroke-linecap": "round" }));
-      [[-1, 418], [1, 410], [-1, 403], [1, 396]].forEach(([s, y]) => {
-        treeBody.append(el("path", { d: `M${cx} ${y} q ${s * 16} -4 ${s * 24} -16 q ${s * -14} 4 ${s * -24} 16`, fill: needle }));
-      });
-      treeBody.append(el("path", { d: `M${cx} 404 l -9 -10 l 9 -18 l 9 18 z`, fill: light }));
-      apex = { x: cx, y: 376 };
-      return;
-    }
-
-    const H = 90 + 300 * g;
-    const W = H * 0.68;
-    const top = base - 18 - H;
-    const n = 2 + Math.round(g * 3); // 2..5 tầng lá
+    const H = 60 + 345 * g;
+    const W = H * 0.74;
+    const top = base - 22 - H;
+    const n = Math.round(5 + 15 * g); // số tầng cành
+    const len = 4.5 + 6 * Math.min(1, H / 260); // độ dài lá kim
     apex = { x: cx, y: top };
 
+    const layers = { deep: [], dark: [], mid: [], light: [], tip: [], twig: [] };
+
     // thân cây
-    const trunkW = 8 + 14 * g;
-    treeBody.append(el("rect", { x: cx - trunkW / 2, y: base - 30, width: trunkW, height: 34, fill: "#5b3a24" }));
+    const trunkW = 4 + 16 * g;
+    const trunk = el("path", { d: `M${cx - trunkW / 2} ${base + 4} L${cx - trunkW * 0.2} ${top + H * 0.5} L${cx + trunkW * 0.2} ${top + H * 0.5} L${cx + trunkW / 2} ${base + 4} Z`, fill: "url(#bark)" });
 
-    const step = H / (n + 0.45);
+    let lowest = top;
+    // Mỗi tầng là một vòng cành mọc quanh thân. Cành chĩa ra sau thì tối và nằm dưới,
+    // cành chĩa về phía người xem thì sáng, ngắn lại theo phối cảnh và che thân cây.
+    const branches = [];
     for (let i = 0; i < n; i++) {
-      const tTop = top + i * step * 0.98;
-      const tBot = Math.min(top + (i + 1.45) * step, base - 16);
-      const hw = (W / 2) * (0.38 + 0.62 * ((i + 1) / n));
-      tiers.push({ ax: cx, ay: tTop, bx: cx - hw, by: tBot, cx2: cx + hw });
-
-      // mép dưới lượn sóng
-      const scallops = 3 + i;
-      let d = `M${cx} ${tTop} L${cx + hw} ${tBot}`;
-      for (let s = scallops; s > 0; s--) {
-        const x0 = cx - hw + (2 * hw * s) / scallops;
-        const x1 = cx - hw + (2 * hw * (s - 1)) / scallops;
-        d += ` Q ${(x0 + x1) / 2} ${tBot - 12 - g * 6} ${x1} ${tBot}`;
+      const f = n === 1 ? 1 : i / (n - 1);
+      const y = top + H * 0.06 + H * 0.87 * Math.pow(f, 1.04) + (rand() - 0.5) * (H / n) * 0.4;
+      const reach = (W / 2) * (0.1 + 0.9 * f);
+      const m = 6 + Math.round(f * 5);
+      const off = rand() * Math.PI * 2;
+      for (let k = 0; k < m; k++) {
+        const th = off + (k / m) * Math.PI * 2 + (rand() - 0.5) * 0.5;
+        const r = reach * (0.78 + 0.3 * rand());
+        const depth = Math.sin(th); // >0: hướng về người xem
+        const dx = Math.cos(th) * r;
+        const dy = r * (0.14 + 0.08 * rand()) + depth * r * 0.22;
+        branches.push({ y, dx, dy, r, depth, side: Math.cos(th) });
+        lowest = Math.max(lowest, y + dy);
       }
-      d += " Z";
-      treeBody.append(el("path", { d, fill: i % 2 ? needle : shade }));
-      // nửa sáng bên trái cho có khối
-      treeBody.append(el("path", { d: `M${cx} ${tTop} L${cx - hw * 0.92} ${tBot - 6} Q ${cx - hw * 0.4} ${tBot - 16} ${cx - 2} ${tBot - 4} Z`, fill: light, opacity: 0.45 }));
     }
+    branches.sort((p, q) => p.depth - q.depth);
+    for (const br of branches) {
+      const x0 = cx, y0 = br.y;
+      const x1 = cx + br.dx, y1 = br.y + br.dy;
+      const sag = br.r * 0.14;
+      const lightness = (br.depth + 1) / 2 * 0.75 + (br.side < 0 ? 0.25 : 0) + (rand() - 0.5) * 0.25;
+      const L = len * (0.85 + 0.3 * rand());
+      if (br.depth < -0.25) {
+        spray(layers.deep, x0, y0, x1, y1, sag, L * 1.15, rand, { from: 0.02, gap: 2.6 });
+      } else if (lightness < 0.45) {
+        spray(layers.dark, x0, y0, x1, y1, sag, L, rand, { from: 0.04, gap: 2.4 });
+      } else {
+        layers.twig.push(`M${x0} ${y0}Q${((x0 + x1) / 2).toFixed(1)} ${((y0 + y1) / 2 + sag).toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`);
+        spray(lightness > 0.75 ? layers.light : layers.mid, x0, y0, x1, y1, sag, L, rand, { from: 0.06, to: 0.8, gap: 2.2 });
+        spray(layers.tip, x0, y0, x1, y1, sag, L * 0.85, rand, { from: 0.8, gap: 2.2 });
+      }
+    }
+
+    // ngọn cây
+    spray(layers.light, cx, top + H * 0.12, cx, top, 0, len * 0.8, rand, { from: 0, gap: 2 });
+    tiers = [{ ax: cx, ay: top + H * 0.04, by: lowest, cx2: cx + W / 2 * 0.88 }];
+
+    const path = (d, stroke, w) => el("path", { d: d.join(""), stroke, "stroke-width": w, "stroke-linecap": "round", fill: "none" });
+    treeBody.append(
+      trunk,
+      path(layers.deep, P.deep, 2.8),
+      path(layers.dark, P.dark, 2.2),
+      path(layers.twig, P.twig, 1.1),
+      path(layers.mid, P.mid, 1.7),
+      path(layers.light, P.light, 1.5),
+      path(layers.tip, P.tip, 1.3),
+    );
   }
 
   /* ---------- Decorations ---------- */
@@ -179,28 +240,37 @@
     const g = el("g", { class: "ornament", transform: `translate(${x} ${y})`, tabindex: 0, role: "button" });
     switch (type) {
       case "star":
-        g.append(el("path", { d: "M0 -22 L6 -7 L22 -7 L9 3 L14 19 L0 9 L-14 19 L-9 3 L-22 -7 L-6 -7 Z", fill: "#f2b544", stroke: "#b8801c", "stroke-width": 1.5 }));
+        g.append(el("circle", { r: 30, fill: "url(#glow)", opacity: 0.7 }));
+        g.append(el("path", { d: "M0 -22 L6 -7 L22 -7 L9 3 L14 19 L0 9 L-14 19 L-9 3 L-22 -7 L-6 -7 Z", fill: "url(#starGold)", stroke: "#9a6510", "stroke-width": 1.2, "stroke-linejoin": "round" }));
+        g.append(el("path", { d: "M0 -22 L0 9 M-22 -7 L9 3 M22 -7 L-9 3 M-14 19 L6 -7 M14 19 L-6 -7", stroke: "#fff3c4", "stroke-width": 0.6, opacity: 0.5 }));
         break;
       case "red":
       case "gold": {
-        const c = type === "red" ? ["#c2413b", "#e2766f"] : ["#e0a531", "#f7d680"];
-        g.append(el("rect", { x: -2.5, y: -12, width: 5, height: 4, fill: "#8d8d8d" }));
-        g.append(el("circle", { r: 9, fill: c[0] }));
-        g.append(el("circle", { cx: -3, cy: -3, r: 2.6, fill: c[1] }));
+        g.append(el("path", { d: "M0 -16 Q-3 -20 0 -22 Q3 -20 0 -16", stroke: "#6b5a3a", "stroke-width": 1, fill: "none" }));
+        g.append(el("rect", { x: -3, y: -13.5, width: 6, height: 4.5, rx: 1, fill: "#c9c3b2", stroke: "#8a8574", "stroke-width": 0.6 }));
+        g.append(el("circle", { r: 9.5, fill: type === "red" ? "url(#ballRed)" : "url(#ballGold)" }));
+        g.append(el("ellipse", { cx: -3.2, cy: -4, rx: 2.4, ry: 1.5, fill: "#fff", opacity: 0.75, transform: "rotate(-35 -3.2 -4)" }));
         break;
       }
       case "bell":
-        g.append(el("path", { d: "M-8 6 Q-8 -10 0 -10 Q8 -10 8 6 Z", fill: "#e0a531" }));
-        g.append(el("circle", { cy: 8, r: 2.5, fill: "#b8801c" }));
+        g.append(el("path", { d: "M0 -14 V-10", stroke: "#8a5b12", "stroke-width": 1.4 }));
+        g.append(el("path", { d: "M-9 7 Q-8 6 -7 0 Q-6 -10 0 -10 Q6 -10 7 0 Q8 6 9 7 Z", fill: "url(#bellGold)" }));
+        g.append(el("circle", { cy: 8.5, r: 2.6, fill: "#7a4f0e" }));
+        g.append(el("path", { d: "M-7 9 Q0 3 7 9 Q0 6 -7 9", fill: "#c2413b" }));
         break;
       case "light": {
-        const colors = ["#f2b544", "#f7f2d0", "#e2766f", "#9fd3e6"];
-        g.append(el("circle", { r: 4, fill: colors[Math.floor(Math.abs(x * 7 + y)) % colors.length], class: "bulb", style: `animation-delay:${((x + y) % 24) / 10}s` }));
+        const colors = ["#ffd36b", "#fff4cf", "#ff8a7a", "#a9e2f2"];
+        const c = colors[Math.floor(Math.abs(x * 7 + y)) % colors.length];
+        const delay = `animation-delay:${((x + y) % 24) / 10}s`;
+        g.append(el("circle", { r: 10, fill: c, opacity: 0.25, class: "bulb", style: delay }));
+        g.append(el("circle", { r: 3.6, fill: c, class: "bulb", style: delay }));
+        g.append(el("circle", { r: 1.4, fill: "#fff", opacity: 0.9 }));
         break;
       }
       case "cane":
-        g.append(el("path", { d: "M2 12 V-6 Q2 -12 -3 -12 Q-8 -12 -8 -7", fill: "none", stroke: "#fff", "stroke-width": 4, "stroke-linecap": "round" }));
-        g.append(el("path", { d: "M2 12 V-6 Q2 -12 -3 -12 Q-8 -12 -8 -7", fill: "none", stroke: "#c2413b", "stroke-width": 4, "stroke-dasharray": "3 4", "stroke-linecap": "round" }));
+        g.append(el("path", { d: "M2 12 V-6 Q2 -12 -3 -12 Q-8 -12 -8 -7", fill: "none", stroke: "#000", opacity: 0.25, "stroke-width": 5.5, "stroke-linecap": "round", transform: "translate(1 1)" }));
+        g.append(el("path", { d: "M2 12 V-6 Q2 -12 -3 -12 Q-8 -12 -8 -7", fill: "none", stroke: "#fbf7ef", "stroke-width": 4.5, "stroke-linecap": "round" }));
+        g.append(el("path", { d: "M2 12 V-6 Q2 -12 -3 -12 Q-8 -12 -8 -7", fill: "none", stroke: "#c2413b", "stroke-width": 4.5, "stroke-dasharray": "2.5 3.5" }));
         break;
     }
     g.append(el("circle", { r: 14, fill: "transparent", class: "focus-ring", stroke: "transparent", "stroke-width": 2 }));
