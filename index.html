@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cây thông bên cửa sổ — trồng đến tối 23/12</title>
+  <meta name="description" content="Mỗi ngày tưới nước và bón phân đúng cách cho cây thông của bạn. Đến tối 23/12, cây lớn hẳn và bạn được trang trí nó.">
+  <meta name="theme-color" content="#1c2e33">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 L27 26 H5 Z' fill='%232f6b4f'/%3E%3Crect x='14' y='26' width='4' height='5' fill='%238a5a3b'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="room">
+    <section class="scene" aria-label="Cây thông bên cửa sổ">
+      <div class="window">
+        <canvas id="snow" aria-hidden="true"></canvas>
+        <div class="mullion mullion-v" aria-hidden="true"></div>
+        <div class="mullion mullion-h" aria-hidden="true"></div>
+      </div>
+      <div class="sill" aria-hidden="true"></div>
+      <svg id="tree" viewBox="0 0 400 560" role="img" aria-labelledby="treeTitle">
+        <title id="treeTitle">Cây thông của bạn</title>
+        <g id="treeBody"></g>
+        <g id="decor"></g>
+        <g id="pot">
+          <path d="M128 468 H272 L258 548 H142 Z" fill="#8a5a3b"/>
+          <rect x="120" y="456" width="160" height="20" rx="3" fill="#9c6845"/>
+          <path d="M142 548 H258" stroke="#6d4329" stroke-width="3"/>
+        </g>
+      </svg>
+      <p class="scene-caption" id="sceneCaption"></p>
+    </section>
+
+    <aside class="journal">
+      <header class="masthead">
+        <p class="brand">Cây thông bên cửa sổ</p>
+        <p class="countdown" id="countdown" aria-live="polite"></p>
+      </header>
+
+      <h1 id="headline">Đang mở sổ chăm cây…</h1>
+      <p class="lede" id="lede"></p>
+
+      <section class="care" id="care" aria-labelledby="careTitle">
+        <h2 id="careTitle">Việc hôm nay</h2>
+
+        <div class="task task-water">
+          <div class="gauge" aria-hidden="true">
+            <div class="gauge-band" id="gaugeBand"></div>
+            <div class="gauge-fill" id="gaugeFill"></div>
+          </div>
+          <div class="task-body">
+            <h3>Tưới nước</h3>
+            <p id="waterNote">Giữ nút để rót. Thả tay khi mực nước nằm trong vạch sáng — quá vạch là úng rễ.</p>
+            <button class="btn btn-water" id="pourBtn" type="button">Giữ để rót nước</button>
+            <p class="status" id="waterStatus" aria-live="polite"></p>
+          </div>
+        </div>
+
+        <div class="task task-feed">
+          <div class="task-body">
+            <h3>Bón phân</h3>
+            <p id="feedNote">Cây chỉ cần phân khi lá kim ngả vàng. Bón thừa sẽ cháy rễ, hãy nhìn cây trước khi bón.</p>
+            <button class="btn btn-feed" id="feedBtn" type="button">Bón một thìa phân</button>
+            <p class="status" id="feedStatus" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="decorate" id="decorate" hidden aria-labelledby="decorTitle">
+        <h2 id="decorTitle">Trang trí cây</h2>
+        <p>Chọn một món rồi bấm lên cành. Bấm lại vào món đã treo để gỡ xuống.</p>
+        <div class="palette" id="palette" role="radiogroup" aria-label="Đồ trang trí"></div>
+        <div class="decor-actions">
+          <button class="btn btn-ghost" id="clearDecor" type="button">Gỡ hết đồ trang trí</button>
+          <button class="btn btn-ghost" id="saveImg" type="button">Tải ảnh cây về máy</button>
+        </div>
+      </section>
+
+      <section class="calendar" aria-labelledby="calTitle">
+        <h2 id="calTitle">Sổ chăm cây tháng 12</h2>
+        <ol class="days" id="days"></ol>
+        <p class="legend"><span class="dot good"></span>Chăm đúng <span class="dot bad"></span>Chăm sai hoặc bỏ lỡ <span class="dot today"></span>Hôm nay</p>
+      </section>
+    </aside>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
