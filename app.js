@@ -1,97 +1,58 @@
+import * as R from "./rules.js";
+
 (() => {
   "use strict";
 
-  /* ---------- Clock & storage ---------- */
+  /* ---------- Clock, session & state ---------- */
 
   const params = new URLSearchParams(location.search);
   const DEMO = params.has("demo");
-  // Chỉnh giờ bằng ?now= chỉ dùng khi chạy thử ở máy, để không ai "tua" ngày trên bản thật.
-  const clockOverride = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? params.get("now") : null;
-  const now = () => (clockOverride ? new Date(clockOverride) : DEMO ? new Date(new Date().getFullYear(), 11, 23, 20) : new Date());
+  const LOCAL_DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  // Chỉnh giờ bằng ?now= chỉ dùng khi chạy thử ở máy (chỉ đổi giao diện, server vẫn dùng giờ thật).
+  const clockOverride = LOCAL_DEV ? params.get("now") : null;
+  let clockSkew = 0; // giờ server trừ giờ máy, để hai máy cùng thấy một "hôm nay"
+  const demoNow = new Date(R.seasonEnd(new Date().getFullYear()).getTime() + 2 * 3600e3);
+  const now = () => (clockOverride ? new Date(clockOverride) : DEMO ? demoNow : new Date(Date.now() + clockSkew));
 
-  const KEY = DEMO ? "caythong.demo" : "caythong.v1";
   const pad = (n) => String(n).padStart(2, "0");
-  const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const parseKey = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+  const { dayKey, parseKey, waterBand, isFeedDay } = R;
 
-  function seasonEnd(year) { return new Date(year, 11, 23, 18, 0, 0); } // tối 23/12, 18:00
+  const SESSION_KEY = "caythong.chung";
+  let session = null;
+  try { session = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch {}
+  const saveSession = () => (session ? localStorage.setItem(SESSION_KEY, JSON.stringify(session)) : localStorage.removeItem(SESSION_KEY));
+  const me = () => (session && session.name) || "";
 
-  function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; }
-  }
-  function save() { if (!DEMO) localStorage.setItem(KEY, JSON.stringify(state)); }
-
-  function freshState() {
-    const t = now();
-    let start = t;
-    // Sau tối 23/12 thì mùa trồng tính sang năm sau, bắt đầu từ 1/12.
-    if (t >= seasonEnd(t.getFullYear())) start = new Date(t.getFullYear() + 1, 11, 1);
-    return { start: dayKey(start), days: {}, decor: [] };
-  }
-
-  let state = load() || freshState();
+  let state = null; // cây chung, do server gửi về
+  const EMPTY = { code: "", start: dayKey(now()), members: {}, days: {}, decor: [], online: [] };
 
   if (DEMO) {
-    const y = now().getFullYear();
-    state = { start: `${y}-12-14`, days: {}, decor: [] };
+    const y = demoNow.getUTCFullYear();
+    state = { code: "DEMO", start: `${y}-12-14`, members: { "Bạn": 0 }, days: {}, decor: [], online: ["Bạn"] };
     for (let d = 14; d <= 23; d++) {
       const k = `${y}-12-${pad(d)}`;
-      const band = waterBand(k);
-      state.days[k] = { water: (band.lo + band.hi) / 2, over: false, fed: isFeedDay(k) };
+      const pours = {};
+      for (const sl of [0, 1]) { const b = waterBand(k, sl); pours[R.pourKey(sl, "Bạn")] = { water: (b.lo + b.hi) / 2, locked: true }; }
+      state.days[k] = { pours, fed: isFeedDay(k), fedBy: isFeedDay(k) ? "Bạn" : undefined };
     }
+    session = null;
   }
 
-  const END = seasonEnd(parseKey(state.start).getFullYear());
+  const T = () => state || EMPTY;
+  const END = () => R.seasonEnd(parseKey(T().start).getUTCFullYear());
+  const seasonDays = () => R.seasonDays(T().start);
+  const recOf = (k) => T().days[k];
+  const evalDay = (k) => R.evaluateDay(T(), k, now().getTime());
+  const dayStatus = (k) => evalDay(k).status; // good | bad | today | future
+  const failReason = (k) => evalDay(k).reasons.join(", ") || "bỏ lỡ";
+  const myPour = (k, sl) => ((recOf(k) || {}).pours || {})[R.pourKey(sl, me())];
 
-  /* ---------- Care rules ---------- */
-
-  // Mức nước cây cần mỗi ngày thay đổi theo ngày, nằm trong một vạch rộng 14%.
-  function waterBand(k) {
-    const d = parseKey(k).getDate();
-    const lo = 30 + ((d * 17) % 33);
-    return { lo, hi: lo + 14 };
-  }
-  // Lá kim ngả vàng vào các ngày 15, 18, 21: chỉ những ngày đó mới cần bón phân.
-  function isFeedDay(k) { return parseKey(k).getDate() % 3 === 0; }
-
-  function seasonDays() {
-    const out = [];
-    const d = parseKey(state.start);
-    const last = parseKey(dayKey(END));
-    while (d <= last) { out.push(dayKey(d)); d.setDate(d.getDate() + 1); }
-    return out;
-  }
-
-  function rec(k) { return state.days[k] || (state.days[k] = { water: 0, over: false, fed: false }); }
-
-  function waterOk(k) {
-    const r = state.days[k]; if (!r || r.over) return false;
-    const b = waterBand(k); return r.water >= b.lo && r.water <= b.hi;
-  }
-  function feedOk(k) { const fed = !!(state.days[k] && state.days[k].fed); return isFeedDay(k) ? fed : !fed; }
-  function dayDone(k) { return waterOk(k) && feedOk(k); }
-
-  // Trạng thái của một ngày: good | bad | today | future
-  function dayStatus(k) {
-    const t = now();
-    const ended = t >= END;
-    const tk = dayKey(t);
-    const r = state.days[k];
-    if (r && (r.over || (!isFeedDay(k) && r.fed))) return "bad"; // sai thì sai luôn
-    if (dayDone(k)) return "good";
-    if (!ended && k === tk) return "today";
-    if (k > tk) return "future";
-    return "bad";
-  }
-
-  function failReason(k) {
-    const r = state.days[k];
-    if (!r || (!r.water && !r.fed)) return "bỏ lỡ";
-    if (r.over) return "tưới quá tay, úng rễ";
-    if (!isFeedDay(k) && r.fed) return "bón phân thừa";
-    if (!waterOk(k)) return "thiếu nước";
-    if (isFeedDay(k) && !r.fed) return "quên bón phân";
-    return "chưa xong";
+  function whoDid(k) {
+    const r = recOf(k) || {};
+    const names = [...new Set(Object.keys(r.pours || {}).map((x) => x.slice(2)))];
+    const parts = names.length ? [`${names.join(" và ")} tưới`] : [];
+    if (r.fedBy) parts.push(`${r.fedBy} bón phân`);
+    return parts.join(", ");
   }
 
   /* ---------- Tree drawing ---------- */
@@ -277,12 +238,176 @@
     return g;
   }
 
+  /* ---------- Server ---------- */
+
+  const $ = (id) => document.getElementById(id);
+  function caption(t) { $("sceneCaption").textContent = t; }
+
+  function applyState(next) {
+    if (!next || !next.start) return;
+    if (typeof next.now === "number") clockSkew = next.now - Date.now();
+    state = next;
+    render();
+  }
+
+  async function api(body) {
+    const res = await fetch("/api/tree", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...body, name: me(), code: body.code || (session && session.code) }),
+    });
+    const data = await res.json().catch(() => ({ error: "Máy chủ không phản hồi, hãy thử lại." }));
+    if (!res.ok) throw new Error(data.error || "Có lỗi, hãy thử lại.");
+    return data;
+  }
+
+  async function act(action, payload = {}) {
+    if (DEMO) { demoAct(action, payload); return; }
+    try {
+      applyState(await api({ action, ...payload }));
+    } catch (err) {
+      caption(err.message);
+    }
+  }
+
+  function demoAct(action, p) {
+    if (action === "decor-add") state.decor.push({ id: Math.random().toString(36).slice(2), t: p.t, x: p.x, y: p.y, by: "Bạn", at: Date.now() });
+    if (action === "decor-remove") state.decor = state.decor.filter((o) => o.id !== p.id);
+    if (action === "decor-clear") state.decor = [];
+    render();
+  }
+
+  /* ---------- Live connection ---------- */
+
+  let es = null;
+  function connect() {
+    if (DEMO || !session || es) return;
+    es = new EventSource(`/api/stream?code=${encodeURIComponent(session.code)}&name=${encodeURIComponent(me())}`);
+    es.addEventListener("tree", (e) => { setLive(true); try { applyState(JSON.parse(e.data)); } catch {} });
+    es.addEventListener("ping", () => setLive(true));
+    es.onerror = () => setLive(false);
+  }
+  function disconnect() { if (es) { es.close(); es = null; } }
+  function setLive(ok) { $("together").classList.toggle("offline", !ok); }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) disconnect();
+    else if (session) { connect(); refresh(); }
+  });
+
+  async function refresh() {
+    if (!session || DEMO) return;
+    try {
+      const res = await fetch(`/api/tree?code=${session.code}`, { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok) applyState(data);
+      else if (res.status === 404) { leave(); $("joinStatus").textContent = data.error; }
+    } catch {}
+  }
+
+  /* ---------- Joining ---------- */
+
+  const inviteCode = (params.get("cay") || "").toUpperCase();
+
+  async function showJoin() {
+    $("join").hidden = false;
+    $("main").hidden = true;
+    $("nameInput").value = me() || localStorage.getItem("caythong.ten") || "";
+    if (/^[A-Z2-9]{6}$/.test(inviteCode)) {
+      $("codeInput").value = inviteCode;
+      $("joinTitle").textContent = "Bạn được mời chăm chung một cây thông.";
+      $("joinLede").textContent = "Nhập tên rồi vào cây. Từ giờ hai người cùng tưới, cùng bón phân, và ai làm gì người kia đều thấy ngay.";
+      try {
+        const res = await fetch(`/api/tree?code=${inviteCode}`, { cache: "no-store" });
+        const data = await res.json();
+        if (res.ok && data.owner) $("joinTitle").textContent = `${data.owner} mời bạn chăm chung một cây thông.`;
+      } catch {}
+    }
+    render();
+  }
+
+  async function joinTree(code, name) {
+    session = { code, name };
+    const tree = await api({ action: "join", code });
+    return tree;
+  }
+
+  function enter(tree, name) {
+    session = { code: tree.code, name };
+    saveSession();
+    localStorage.setItem("caythong.ten", name);
+    history.replaceState(null, "", `/?cay=${tree.code}`);
+    $("join").hidden = true;
+    $("main").hidden = false;
+    applyState(tree);
+    connect();
+  }
+
+  function leave() {
+    disconnect();
+    session = null;
+    state = null;
+    saveSession();
+    history.replaceState(null, "", "/");
+    showJoin();
+  }
+
+  function readName() {
+    const name = $("nameInput").value.trim();
+    if (!name) { $("joinStatus").textContent = "Hãy nhập tên của bạn để người kia biết ai đang chăm cây."; $("nameInput").focus(); return null; }
+    return name;
+  }
+
+  $("createBtn").addEventListener("click", async () => {
+    const name = readName(); if (!name) return;
+    $("createBtn").disabled = true;
+    $("joinStatus").textContent = "Đang trồng cây…";
+    try {
+      session = { name };
+      const tree = await api({ action: "create" });
+      $("joinStatus").textContent = "";
+      enter(tree, name);
+    } catch (err) { session = null; $("joinStatus").textContent = err.message; }
+    $("createBtn").disabled = false;
+  });
+
+  $("joinForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = readName(); if (!name) return;
+    const code = $("codeInput").value.trim().toUpperCase();
+    if (!/^[A-Z2-9]{6}$/.test(code)) { $("joinStatus").textContent = "Mã cây gồm 6 ký tự chữ và số, ví dụ K7MPQ2."; return; }
+    $("joinStatus").textContent = "Đang tìm cây…";
+    try {
+      const data = await joinTree(code, name);
+      $("joinStatus").textContent = "";
+      enter(data, name);
+    } catch (err) { session = null; $("joinStatus").textContent = err.message || "Không vào được cây, hãy thử lại."; }
+  });
+
+  $("copyLink").addEventListener("click", async () => {
+    const link = `${location.origin}/?cay=${session.code}`;
+    try { await navigator.clipboard.writeText(link); $("copyLink").textContent = "Đã sao chép link mời"; }
+    catch { prompt("Gửi link này cho người kia:", link); }
+    setTimeout(() => { $("copyLink").textContent = "Sao chép link mời"; }, 2500);
+  });
+
+  $("leaveBtn").addEventListener("click", () => {
+    if (confirm("Rời cây này trên máy này? Cây vẫn còn, bạn có thể vào lại bằng mã cây.")) leave();
+  });
+
+  /* ---------- Decorations ---------- */
+
   function drawDecor() {
     decorLayer.replaceChildren();
-    state.decor.forEach((o, i) => {
+    T().decor.forEach((o) => {
       const node = ornament(o.t, o.x, o.y);
-      node.setAttribute("aria-label", `Gỡ ${ITEMS.find((it) => it.id === o.t).name}`);
-      const remove = (e) => { e.stopPropagation(); state.decor.splice(i, 1); save(); drawDecor(); };
+      node.setAttribute("aria-label", `Gỡ ${ITEMS.find((it) => it.id === o.t).name}${o.by ? ` của ${o.by}` : ""}`);
+      const remove = (e) => {
+        e.stopPropagation();
+        if (!treeSvg.classList.contains("decorating")) return;
+        state.decor = state.decor.filter((d) => d !== o); drawDecor();
+        act("decor-remove", { id: o.id });
+      };
       node.addEventListener("click", remove);
       node.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); remove(e); } });
       decorLayer.append(node);
@@ -300,7 +425,7 @@
   }
 
   let selected = "red";
-  const palette = document.getElementById("palette");
+  const palette = $("palette");
 
   function buildPalette() {
     palette.replaceChildren();
@@ -320,12 +445,12 @@
   }
 
   function updatePalette() {
-    const hasStar = state.decor.some((o) => o.t === "star");
+    const hasStar = T().decor.some((o) => o.t === "star");
+    if (selected === "star" && hasStar) selected = "red";
     palette.querySelectorAll(".swatch").forEach((b) => {
       b.setAttribute("aria-checked", String(b.dataset.id === selected));
       b.disabled = b.dataset.id === "star" && hasStar;
     });
-    if (selected === "star" && hasStar) selected = "red";
   }
 
   function svgPoint(e) {
@@ -336,25 +461,27 @@
 
   treeSvg.addEventListener("click", (e) => {
     if (!treeSvg.classList.contains("decorating")) return;
+    let item;
     if (selected === "star") {
-      if (state.decor.some((o) => o.t === "star")) return;
-      state.decor.push({ t: "star", x: apex.x, y: apex.y - 4 });
+      if (T().decor.some((o) => o.t === "star")) return;
+      item = { t: "star", x: Math.round(apex.x), y: Math.round(apex.y - 4) };
     } else {
       const p = svgPoint(e);
       if (!inTree(p.x, p.y)) { caption("Hãy bấm lên cành lá để treo đồ."); return; }
-      state.decor.push({ t: selected, x: Math.round(p.x), y: Math.round(p.y) });
+      item = { t: selected, x: Math.round(p.x), y: Math.round(p.y) };
     }
-    save();
-    drawDecor();
+    if (!DEMO) { state.decor.push({ ...item, id: "tam", by: me() }); drawDecor(); }
     caption("");
+    act("decor-add", item);
   });
 
-  document.getElementById("clearDecor").addEventListener("click", () => {
-    if (!state.decor.length) return;
-    state.decor = []; save(); drawDecor();
+  $("clearDecor").addEventListener("click", () => {
+    if (!T().decor.length) return;
+    if (!DEMO && !confirm("Gỡ hết đồ trang trí trên cây chung? Người kia cũng sẽ thấy cây trống.")) return;
+    act("decor-clear");
   });
 
-  document.getElementById("saveImg").addEventListener("click", () => {
+  $("saveImg").addEventListener("click", () => {
     const clone = treeSvg.cloneNode(true);
     clone.setAttribute("xmlns", NS);
     clone.setAttribute("width", 800); clone.setAttribute("height", 1120);
@@ -375,47 +502,56 @@
 
   /* ---------- Watering ---------- */
 
-  const pourBtn = document.getElementById("pourBtn");
-  const feedBtn = document.getElementById("feedBtn");
+  const pourBtn = $("pourBtn");
+  const feedBtn = $("feedBtn");
   const gauge = document.querySelector(".gauge");
-  const gaugeFill = document.getElementById("gaugeFill");
-  const gaugeBand = document.getElementById("gaugeBand");
-  const waterStatus = document.getElementById("waterStatus");
-  const feedStatus = document.getElementById("feedStatus");
+  const gaugeFill = $("gaugeFill");
+  const gaugeBand = $("gaugeBand");
+  const waterStatus = $("waterStatus");
+  const feedStatus = $("feedStatus");
 
-  let pouring = false, lastT = 0, raf = 0;
+  let pouring = false, pourLevel = 0, lastT = 0, lastSent = 0, raf = 0, pourSlot = 0;
   const RATE = 24; // % mỗi giây
-
-  function todayKey() { return dayKey(now()); }
-  function canCare() {
-    const t = now(); const k = dayKey(t);
-    return t < END && seasonDays().includes(k);
-  }
+  const todayKey = () => dayKey(now());
+  const curSlot = () => R.slotOf(now()).s;
+  const canCare = () => { const t = now(); return t < END() && seasonDays().includes(dayKey(t)); };
 
   function startPour(e) {
     if (e) e.preventDefault();
-    if (pouring || pourBtn.disabled) return;
-    pouring = true; lastT = performance.now();
+    if (pouring || pourBtn.disabled || !canCare()) return;
+    pouring = true;
+    pourSlot = curSlot();
+    pourLevel = (myPour(todayKey(), pourSlot) || {}).water || 0;
+    lastT = performance.now(); lastSent = 0;
     pourBtn.classList.add("pouring");
     pourBtn.textContent = "Đang rót…";
     raf = requestAnimationFrame(tick);
   }
   function tick(t) {
     if (!pouring) return;
-    const r = rec(todayKey());
-    r.water = Math.min(100, r.water + ((t - lastT) / 1000) * RATE);
+    pourLevel = Math.min(100, pourLevel + ((t - lastT) / 1000) * RATE);
     lastT = t;
-    if (r.water > waterBand(todayKey()).hi) r.over = true;
     renderGauge();
-    if (r.over) { stopPour(); return; }
+    if (pourLevel > waterBand(todayKey(), pourSlot).hi) { stopPour(); return; }
+    if (t - lastSent > 280) { lastSent = t; act("pour", { level: pourLevel }); } // người kia thấy nước dâng theo
     raf = requestAnimationFrame(tick);
   }
   function stopPour() {
     if (!pouring) return;
     pouring = false; cancelAnimationFrame(raf);
     pourBtn.classList.remove("pouring");
-    save();
+    const k = todayKey();
+    const b = waterBand(k, pourSlot);
+    const day = { pours: {}, ...(recOf(k) || {}) };
+    const p = { ...(day.pours[R.pourKey(pourSlot, me())] || {}) };
+    p.water = Math.max(p.water || 0, pourLevel);
+    p.pourAt = 0;
+    if (p.water > b.hi) p.over = true;
+    else if (p.water >= b.lo) p.locked = true;
+    day.pours = { ...day.pours, [R.pourKey(pourSlot, me())]: p };
+    state.days[k] = day; // hiện kết quả ngay, server xác nhận sau
     render();
+    act("pour", { level: pourLevel, final: true });
   }
 
   pourBtn.addEventListener("pointerdown", startPour);
@@ -428,25 +564,25 @@
 
   feedBtn.addEventListener("click", () => {
     if (!canCare()) return;
-    rec(todayKey()).fed = true;
-    save();
+    const k = todayKey();
+    state.days[k] = { pours: {}, ...(recOf(k) || {}), fed: true, fedBy: me() };
     render(true);
+    act("feed");
   });
 
   function renderGauge() {
     const k = todayKey();
-    const r = state.days[k] || { water: 0, over: false };
-    const b = waterBand(k);
-    gaugeFill.style.height = `${r.water}%`;
+    const sl = pouring ? pourSlot : curSlot();
+    const r = myPour(k, sl) || { water: 0, over: false };
+    const b = waterBand(k, sl);
+    const level = pouring ? Math.max(pourLevel, r.water || 0) : r.water || 0;
+    gaugeFill.style.height = `${level}%`;
     gaugeBand.style.bottom = `${b.lo}%`;
     gaugeBand.style.height = `${b.hi - b.lo}%`;
-    gauge.classList.toggle("over", !!r.over);
+    gauge.classList.toggle("over", !!r.over || level > b.hi);
   }
 
   /* ---------- Render ---------- */
-
-  const $ = (id) => document.getElementById(id);
-  function caption(t) { $("sceneCaption").textContent = t; }
 
   function fmtLeft(ms) {
     const m = Math.max(0, Math.floor(ms / 60000));
@@ -456,26 +592,40 @@
     return `${mm} phút`;
   }
 
+  const byMe = (n) => (n && n === me() ? "Bạn" : n || "Ai đó");
+
+  function renderTogether() {
+    if (DEMO || !session || !state) return;
+    $("codeLabel").textContent = state.code;
+    const others = (state.online || []).filter((n) => n !== me());
+    $("presence").textContent = others.length
+      ? `${others.join(" và ")} cũng đang mở cây`
+      : "Chỉ có bạn đang mở cây. Gửi link mời để người kia cùng chăm.";
+    $("together").classList.toggle("both", others.length > 0);
+  }
+
   function render(animate) {
     const t = now();
-    const ended = t >= END;
+    const end = END();
+    const ended = t >= end;
     const days = seasonDays();
     const tk = dayKey(t);
     const { good, total, g } = growth();
-    const allGood = good === total;
-    const notStarted = tk < state.start;
+    const allGood = state ? good === total : false;
+    const notStarted = tk < T().start;
 
     // Cây
-    const todayNeedsFeed = !ended && days.includes(tk) && isFeedDay(tk) && !(state.days[tk] && state.days[tk].fed);
-    const gFinal = ended && allGood ? 1 : g;
+    const todayNeedsFeed = !!state && !ended && days.includes(tk) && isFeedDay(tk) && !(recOf(tk) && recOf(tk).fed);
+    const gFinal = ended && allGood ? 1 : state ? g : 0;
     drawTree(gFinal, todayNeedsFeed);
-    if ((animate || lastGrowth !== null) && lastGrowth !== null && gFinal > lastGrowth) {
+    if (animate !== false && lastGrowth !== null && gFinal > lastGrowth) {
       treeBody.classList.remove("grew"); void treeBody.getBBox(); treeBody.classList.add("grew");
     }
     lastGrowth = gFinal;
+    $("countdown").textContent = ended ? "Đã đến tối 23/12" : `Còn ${fmtLeft(end - t)} đến tối 23/12`;
 
-    // Đếm ngược
-    $("countdown").textContent = ended ? "Đã đến tối 23/12" : `Còn ${fmtLeft(END - t)} đến tối 23/12`;
+    if (!state) { drawDecor(); return; }
+    renderTogether();
 
     // Lịch
     const list = $("days");
@@ -483,16 +633,15 @@
     days.forEach((k, i) => {
       const s = dayStatus(k);
       const li = document.createElement("li");
-      li.className = `day ${s === "today" ? "today" : s}${k === tk && s !== "today" && !ended ? " today" : ""}${i === days.length - 1 ? " final" : ""}`;
-      const d = parseKey(k);
-      const label = s === "good" ? "chăm đúng" : s === "bad" ? failReason(k) : s === "today" ? "hôm nay" : "sắp tới";
-      li.innerHTML = `<span>Ngày ${i + 1}</span><b>${d.getDate()}</b>`;
-      li.title = `${d.getDate()}/12: ${label}`;
-      li.setAttribute("aria-label", `Ngày ${i + 1}, ${d.getDate()} tháng 12: ${label}`);
+      li.className = `day ${s}${k === tk && s !== "today" && !ended ? " today" : ""}${i === days.length - 1 ? " final" : ""}`;
+      const d = parseKey(k).getUTCDate();
+      const label = s === "good" ? `chăm đúng (${whoDid(k)})` : s === "bad" ? failReason(k) : s === "today" ? "hôm nay" : "sắp tới";
+      li.innerHTML = `<span>Ngày ${i + 1}</span><b>${d}</b>`;
+      li.title = `${d}/12: ${label}`;
+      li.setAttribute("aria-label", `Ngày ${i + 1}, ${d} tháng 12: ${label}`);
       list.append(li);
     });
 
-    // Tiêu đề và việc hôm nay
     const care = $("care");
     const decorate = $("decorate");
     const dayIdx = days.indexOf(tk);
@@ -502,55 +651,81 @@
       care.hidden = true;
       if (allGood) {
         $("headline").textContent = "Cây đã lớn. Giờ là lúc trang trí.";
-        $("lede").textContent = `Bạn chăm đủ ${total}/${total} ngày đúng cách. Treo ngôi sao lên ngọn trước, rồi đến châu, chuông và đèn.`;
+        $("lede").textContent = `Hai bạn chăm đủ ${total}/${total} ngày đúng cách. Treo ngôi sao lên ngọn trước, rồi đến châu, chuông và đèn. Món ai treo, người kia thấy ngay.`;
         decorate.hidden = false;
         treeSvg.classList.add("decorating");
-        caption(state.decor.length ? "" : "Chọn một món ở bên cạnh rồi bấm lên cây.");
+        if (!T().decor.length) caption("Chọn một món ở bên cạnh rồi bấm lên cây.");
       } else {
         $("headline").textContent = "Cây đã lớn, nhưng chưa đủ khoẻ để trang trí.";
         $("lede").textContent = `Cây được chăm đúng ${good}/${total} ngày. Cần chăm đúng tất cả các ngày thì cành mới đủ chắc để treo đồ.`;
         decorate.hidden = true;
         treeSvg.classList.remove("decorating");
-        caption("");
       }
     } else if (notStarted) {
       care.hidden = true;
       $("headline").textContent = "Hạt giống đã sẵn sàng.";
-      $("lede").textContent = `Mùa trồng bắt đầu ngày ${parseKey(state.start).getDate()}/12. Quay lại hôm đó để tưới lần đầu.`;
+      $("lede").textContent = `Mùa trồng bắt đầu ngày ${parseKey(T().start).getUTCDate()}/12. Quay lại hôm đó để tưới lần đầu.`;
     } else {
       care.hidden = false;
       decorate.hidden = true;
       treeSvg.classList.remove("decorating");
-      const done = dayDone(tk);
-      const r = state.days[tk];
-      const wrong = r && (r.over || (!isFeedDay(tk) && r.fed));
+      const ev = evalDay(tk);
+      const done = ev.status === "good";
+      const wrong = ev.status === "bad";
+      const r = recOf(tk) || { pours: {} };
+      const sl = curSlot();
+      const [, slotEndMs] = R.slotRange(tk, sl);
       $("headline").textContent = done
-        ? "Hôm nay xong rồi. Hẹn bạn ngày mai."
+        ? "Hôm nay xong rồi. Hẹn hai bạn ngày mai."
         : wrong
           ? "Hôm nay cây bị chăm sai."
-          : `Ngày ${dayIdx + 1} trên ${total}. Cây đang chờ bạn.`;
+          : `Ngày ${dayIdx + 1} trên ${total}. Cây đang chờ hai bạn.`;
       $("lede").textContent = missed
         ? `Đã có ${missed} ngày chăm sai hoặc bỏ lỡ. Cây vẫn lớn tiếp, nhưng tối 23/12 sẽ không trang trí được.`
-        : `Chăm đúng đủ ${total} ngày thì tối 23/12, lúc 18:00, bạn được trang trí cây.`;
+        : `Mỗi 12 tiếng, mỗi người phải tự tưới một lần. Chăm đúng đủ ${total} ngày thì tối 23/12, lúc 18:00, hai bạn được trang trí cây.`;
 
-      // nước
-      const b = waterBand(tk);
-      const wv = r ? r.water : 0;
-      pourBtn.disabled = waterOk(tk) || !!(r && r.over);
-      pourBtn.textContent = waterOk(tk) ? "Đã tưới đủ" : r && r.over ? "Đã tưới quá tay" : wv > 0 ? "Giữ để rót thêm" : "Giữ để rót nước";
+      // nước: lượt của mình trong buổi này
+      const b = waterBand(tk, sl);
+      const mine = myPour(tk, sl);
+      const st = R.pourState(tk, sl, mine);
+      const required = R.requiredPours(T(), tk).some((q) => q.s === sl && q.name === me());
+      $("slotNote").textContent = `Đang là ${R.SLOT_NAMES[sl]} (${sl ? "12:00–23:59" : "0:00–11:59"}), còn ${fmtLeft(slotEndMs - t.getTime())}.`;
+      if (!pouring) {
+        pourBtn.disabled = st === "ok" || st === "over";
+        pourBtn.textContent = st === "ok" ? "Bạn đã tưới buổi này" : st === "over" ? "Đã tưới quá tay" : st === "low" ? "Giữ để rót thêm" : "Giữ để rót nước";
+      }
       waterStatus.className = "status";
-      if (r && r.over) { waterStatus.textContent = "Nước tràn quá vạch, rễ bị úng. Ngày mai hãy thả tay sớm hơn."; waterStatus.classList.add("err"); }
-      else if (waterOk(tk)) { waterStatus.textContent = `Vừa đủ: ${Math.round(wv)}%. Cây đã uống no.`; waterStatus.classList.add("ok"); }
-      else if (wv > 0) { waterStatus.textContent = `Mới được ${Math.round(wv)}%, cây cần ${b.lo}–${b.hi}%.`; }
-      else { waterStatus.textContent = `Hôm nay cây cần ${b.lo}–${b.hi}% nước.`; }
+      if (st === "over") { waterStatus.textContent = "Bạn rót quá vạch, rễ bị úng. Buổi sau hãy thả tay sớm hơn."; waterStatus.classList.add("err"); }
+      else if (st === "ok") { waterStatus.textContent = `Bạn đã tưới vừa đủ: ${Math.round(mine.water)}%.`; waterStatus.classList.add("ok"); }
+      else if (st === "low") { waterStatus.textContent = `Mới được ${Math.round(mine.water)}%, buổi này cây cần ${b.lo}–${b.hi}%.`; }
+      else { waterStatus.textContent = required ? `Buổi này bạn cần tưới ${b.lo}–${b.hi}%.` : `Bạn vào cây khi buổi này sắp hết nên chưa bắt buộc, tưới thì vẫn tính. Mức cần: ${b.lo}–${b.hi}%.`; }
+
+      // lượt tưới của cả hai người trong buổi này
+      const list = $("pours");
+      list.replaceChildren();
+      Object.keys(T().members || {}).forEach((name) => {
+        const p = (r.pours || {})[R.pourKey(sl, name)];
+        const ps = R.pourState(tk, sl, p);
+        const live = p && p.pourAt && t.getTime() - p.pourAt < 2500;
+        const li = document.createElement("li");
+        li.className = `pour ${live ? "live" : ps}`;
+        const who = name === me() ? `${name} (bạn)` : name;
+        li.textContent = live
+          ? `${who} đang rót… ${Math.round(p.water)}%`
+          : ps === "ok" ? `${who} đã tưới ${Math.round(p.water)}%`
+          : ps === "over" ? `${who} tưới quá tay ${Math.round(p.water)}%`
+          : ps === "low" ? `${who} mới rót ${Math.round(p.water)}%`
+          : `${who} chưa tưới`;
+        list.append(li);
+      });
 
       // phân
       const fed = !!(r && r.fed);
       feedBtn.disabled = fed;
       feedBtn.textContent = fed ? "Đã bón phân" : "Bón một thìa phân";
       feedStatus.className = "status";
-      if (fed && isFeedDay(tk)) { feedStatus.textContent = "Đúng lúc. Lá kim sẽ xanh lại."; feedStatus.classList.add("ok"); }
-      else if (fed) { feedStatus.textContent = "Lá đang xanh mà vẫn bón, rễ bị cháy phân."; feedStatus.classList.add("err"); }
+      if (fed && isFeedDay(tk)) { feedStatus.textContent = `${byMe(r.fedBy)} đã bón đúng lúc. Lá kim sẽ xanh lại.`; feedStatus.classList.add("ok"); }
+      else if (fed) { feedStatus.textContent = `${byMe(r.fedBy)} bón khi lá đang xanh, rễ bị cháy phân.`; feedStatus.classList.add("err"); }
       else if (isFeedDay(tk)) { feedStatus.textContent = "Lá kim đang ngả vàng."; }
       else { feedStatus.textContent = "Lá kim đang xanh."; }
 
@@ -590,8 +765,21 @@
     addEventListener("resize", () => { size(); if (reduce) frame(); });
   }
 
+  /* ---------- Start ---------- */
+
   buildPalette();
-  render();
   snow();
-  setInterval(() => { if (!pouring) render(); }, 30000);
+  if (DEMO) {
+    $("join").hidden = true;
+    $("together").hidden = true;
+    render();
+  } else if (session && session.code && (!inviteCode || inviteCode === session.code)) {
+    $("join").hidden = true;
+    render();
+    refresh().then(connect);
+  } else {
+    if (session && inviteCode && inviteCode !== session.code) { session = { name: session.name }; }
+    showJoin();
+  }
+  setInterval(() => { if (!pouring) render(false); }, 30000);
 })();

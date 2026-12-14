@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cây thông bên cửa sổ — trồng đến tối 23/12</title>
-  <meta name="description" content="Mỗi ngày tưới nước và bón phân đúng cách cho cây thông của bạn. Đến tối 23/12, cây lớn hẳn và bạn được trang trí nó.">
+  <title>Cây thông chung — cùng chăm đến tối 23/12</title>
+  <meta name="description" content="Hai người cùng chăm một cây thông, thấy nhau tưới nước và bón phân theo thời gian thực. Chăm đúng mỗi ngày thì tối 23/12 được trang trí cây.">
   <meta name="theme-color" content="#1c2e33">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 L27 26 H5 Z' fill='%232f6b4f'/%3E%3Crect x='14' y='26' width='4' height='5' fill='%238a5a3b'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -71,8 +71,34 @@
         <p class="countdown" id="countdown" aria-live="polite"></p>
       </header>
 
+      <section class="join" id="join" aria-labelledby="joinTitle">
+        <h1 id="joinTitle">Trồng chung một cây thông.</h1>
+        <p class="lede" id="joinLede">Hai người cùng chăm một cây đến tối 23/12. Ai tưới, ai bón phân, người kia đều thấy ngay trên máy mình.</p>
+        <label class="field">Tên của bạn
+          <input id="nameInput" maxlength="24" autocomplete="nickname" placeholder="Ví dụ: Ninh">
+        </label>
+        <button class="btn" id="createBtn" type="button">Tạo cây mới</button>
+        <form class="join-code" id="joinForm">
+          <label class="field">Đã có mã cây người kia gửi?
+            <input id="codeInput" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="K7MPQ2">
+          </label>
+          <button class="btn btn-ghost" type="submit">Vào cây chung</button>
+        </form>
+        <p class="status" id="joinStatus" role="alert"></p>
+      </section>
+
+      <div class="main" id="main">
       <h1 id="headline">Đang mở sổ chăm cây…</h1>
       <p class="lede" id="lede"></p>
+
+      <section class="together" id="together" aria-label="Cây chung">
+        <p class="presence" id="presence" aria-live="polite">Đang nối với cây chung…</p>
+        <p class="code">Mã cây <b id="codeLabel"></b></p>
+        <div class="together-actions">
+          <button class="btn btn-ghost" id="copyLink" type="button">Sao chép link mời</button>
+          <button class="linklike" id="leaveBtn" type="button">Rời cây này</button>
+        </div>
+      </section>
 
       <section class="care" id="care" aria-labelledby="careTitle">
         <h2 id="careTitle">Việc hôm nay</h2>
@@ -84,9 +110,11 @@
           </div>
           <div class="task-body">
             <h3>Tưới nước</h3>
-            <p id="waterNote">Giữ nút để rót. Thả tay khi mực nước nằm trong vạch sáng — quá vạch là úng rễ.</p>
+            <p class="slot-note" id="slotNote"></p>
+            <p id="waterNote">Mỗi người tự tưới một lần trong mỗi buổi 12 tiếng. Giữ nút để rót, thả tay khi mực nước nằm trong vạch sáng — quá vạch là úng rễ.</p>
             <button class="btn btn-water" id="pourBtn" type="button">Giữ để rót nước</button>
             <p class="status" id="waterStatus" aria-live="polite"></p>
+            <ul class="pours" id="pours" aria-live="polite"></ul>
           </div>
         </div>
 
@@ -115,8 +143,9 @@
         <ol class="days" id="days"></ol>
         <p class="legend"><span class="dot good"></span>Chăm đúng <span class="dot bad"></span>Chăm sai hoặc bỏ lỡ <span class="dot today"></span>Hôm nay</p>
       </section>
+      </div>
     </aside>
   </div>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
