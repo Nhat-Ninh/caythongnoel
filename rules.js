@@ -3,6 +3,7 @@
 //
 // Mỗi ngày có hai buổi 12 tiếng: buổi sáng 0:00–11:59 và buổi tối 12:00–23:59.
 // Trong mỗi buổi, MỖI người chăm cây phải tự tưới một lần, mực nước nằm trong vạch của buổi đó.
+// Quên hoặc chăm sai chỉ được ghi lại trong sổ: cây vẫn lớn theo ngày và tối 23/12 vẫn trang trí được.
 // Bón phân thì một lần mỗi ngày, ai bón cũng được, và chỉ bón vào ngày lá kim ngả vàng.
 
 const VN_OFFSET = 7 * 3600 * 1000;
@@ -95,7 +96,8 @@ export function pourState(k, s, p) {
   return p.water >= b.lo && p.water <= b.hi ? "ok" : "low";
 }
 
-// Chấm một ngày: good | bad | today | future, kèm lý do nếu sai.
+// Chấm một ngày: good | bad | today | future, kèm những lượt quên hoặc sai.
+// name là người quên/sai; rỗng nghĩa là việc chung của cả hai.
 export function evaluateDay(tree, k, nowMs) {
   const [dayStart] = slotRange(k, 0);
   const [, dayEnd] = slotRange(k, 1);
@@ -106,20 +108,35 @@ export function evaluateDay(tree, k, nowMs) {
   let allPoured = true;
   for (const { s, name } of requiredPours(tree, k)) {
     const st = pourState(k, s, pours[pourKey(s, name)]);
-    if (st === "over") reasons.push(`${name} tưới quá tay ${SLOT_NAMES[s]}`);
+    if (st === "over") reasons.push({ name, text: `tưới quá tay ${SLOT_NAMES[s]}` });
     else if (st !== "ok") {
       allPoured = false;
-      if (nowMs >= slotRange(k, s)[1]) reasons.push(`${name} chưa tưới ${SLOT_NAMES[s]}`);
+      if (nowMs >= slotRange(k, s)[1]) reasons.push({ name, text: `${st === "low" ? "tưới chưa đủ" : "quên tưới"} ${SLOT_NAMES[s]}` });
     }
   }
-  if (r.fed && !isFeedDay(k)) reasons.push(`${r.fedBy || "ai đó"} bón phân thừa`);
+  if (r.fed && !isFeedDay(k)) reasons.push({ name: r.fedBy || "Ai đó", text: "bón phân thừa" });
   const fedOk = isFeedDay(k) ? !!r.fed : !r.fed;
-  if (isFeedDay(k) && !r.fed && nowMs >= dayEnd) reasons.push("quên bón phân");
+  if (isFeedDay(k) && !r.fed && nowMs >= dayEnd) reasons.push({ name: "", text: "quên bón phân" });
   if (reasons.length) return { status: "bad", reasons };
   if (allPoured && fedOk) return { status: "good", reasons: [] };
   return { status: nowMs >= dayEnd ? "bad" : "today", reasons: [] };
 }
 
-export function allGood(tree, nowMs) {
-  return seasonDays(tree.start).every((k) => evaluateDay(tree, k, nowMs).status === "good");
+// Cây lớn theo ngày, không phụ thuộc có ai quên hay không (0..1).
+// Ngày đã qua luôn được tính; hôm nay được tính ngay khi có một lượt tưới đúng.
+export function growthOf(tree, nowMs) {
+  const days = seasonDays(tree.start);
+  if (nowMs >= seasonEnd(parseKey(tree.start).getUTCFullYear()).getTime()) return 1;
+  const today = dayKey(new Date(nowMs));
+  const past = days.filter((k) => k < today).length;
+  const pours = ((tree.days && tree.days[today]) || {}).pours || {};
+  const watered = days.includes(today) && Object.entries(pours).some(([pk, p]) => pourState(today, Number(pk[0]), p) === "ok");
+  return (past + (watered ? 1 : 0)) / days.length;
+}
+
+// Sổ ghi lại: ai quên hoặc chăm sai vào hôm nào, mới nhất trước.
+export function careLog(tree, nowMs) {
+  return seasonDays(tree.start)
+    .flatMap((k) => evaluateDay(tree, k, nowMs).reasons.map((r) => ({ k, ...r })))
+    .reverse();
 }

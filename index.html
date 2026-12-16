@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cây thông chung — cùng chăm đến tối 23/12</title>
-  <meta name="description" content="Hai người cùng chăm một cây thông, thấy nhau tưới nước và bón phân theo thời gian thực. Chăm đúng mỗi ngày thì tối 23/12 được trang trí cây.">
+  <meta name="description" content="Hai người cùng chăm một cây thông, thấy nhau tưới nước và bón phân theo thời gian thực. Tối 23/12 cùng trang trí cây.">
   <meta name="theme-color" content="#1c2e33">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 L27 26 H5 Z' fill='%232f6b4f'/%3E%3Crect x='14' y='26' width='4' height='5' fill='%238a5a3b'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -141,7 +141,13 @@
       <section class="calendar" aria-labelledby="calTitle">
         <h2 id="calTitle">Sổ chăm cây tháng 12</h2>
         <ol class="days" id="days"></ol>
-        <p class="legend"><span class="dot good"></span>Chăm đúng <span class="dot bad"></span>Chăm sai hoặc bỏ lỡ <span class="dot today"></span>Hôm nay</p>
+        <p class="legend"><span class="dot good"></span>Chăm đúng <span class="dot bad"></span>Có lượt quên hoặc sai <span class="dot today"></span>Hôm nay</p>
+      </section>
+
+      <section class="care-log" aria-labelledby="logTitle">
+        <h2 id="logTitle">Ai quên hôm nào</h2>
+        <p id="logSummary"></p>
+        <ul id="log"></ul>
       </section>
       </div>
     </aside>

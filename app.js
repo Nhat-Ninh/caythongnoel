@@ -44,7 +44,7 @@ import * as R from "./rules.js";
   const recOf = (k) => T().days[k];
   const evalDay = (k) => R.evaluateDay(T(), k, now().getTime());
   const dayStatus = (k) => evalDay(k).status; // good | bad | today | future
-  const failReason = (k) => evalDay(k).reasons.join(", ") || "bỏ lỡ";
+  const failReason = (k) => evalDay(k).reasons.map((x) => `${x.name} ${x.text}`.trim()).join(", ");
   const myPour = (k, sl) => ((recOf(k) || {}).pours || {})[R.pourKey(sl, me())];
 
   function whoDid(k) {
@@ -67,12 +67,6 @@ import * as R from "./rules.js";
   let tiers = []; // triangles for hit testing
   let apex = { x: 200, y: 60 };
   let lastGrowth = null;
-
-  function growth() {
-    const days = seasonDays();
-    const good = days.filter((k) => dayStatus(k) === "good").length;
-    return { good, total: days.length, g: days.length ? good / days.length : 0 };
-  }
 
   // Bộ sinh số ngẫu nhiên có hạt giống: cây giữ nguyên dáng giữa các lần vẽ.
   function rng(seed) {
@@ -604,19 +598,36 @@ import * as R from "./rules.js";
     $("together").classList.toggle("both", others.length > 0);
   }
 
+  function renderLog(nowMs) {
+    const log = R.careLog(T(), nowMs);
+    const people = Object.keys(T().members || {});
+    $("logSummary").textContent = log.length
+      ? people.map((n) => {
+          const c = log.filter((x) => x.name === n).length;
+          return `${n}: ${c ? `${c} lần` : "chưa lần nào"}`;
+        }).join(". ") + "."
+      : "Chưa ai quên lần nào.";
+    $("log").replaceChildren(...log.map((x) => {
+      const li = document.createElement("li");
+      const d = document.createElement("b");
+      d.textContent = `${parseKey(x.k).getUTCDate()}/12`;
+      li.append(d, ` ${x.name || "Cả hai"} ${x.text}`);
+      return li;
+    }));
+  }
+
   function render(animate) {
     const t = now();
     const end = END();
     const ended = t >= end;
     const days = seasonDays();
     const tk = dayKey(t);
-    const { good, total, g } = growth();
-    const allGood = state ? good === total : false;
+    const total = days.length;
     const notStarted = tk < T().start;
 
     // Cây
     const todayNeedsFeed = !!state && !ended && days.includes(tk) && isFeedDay(tk) && !(recOf(tk) && recOf(tk).fed);
-    const gFinal = ended && allGood ? 1 : state ? g : 0;
+    const gFinal = state ? R.growthOf(T(), t.getTime()) : 0;
     drawTree(gFinal, todayNeedsFeed);
     if (animate !== false && lastGrowth !== null && gFinal > lastGrowth) {
       treeBody.classList.remove("grew"); void treeBody.getBBox(); treeBody.classList.add("grew");
@@ -645,22 +656,15 @@ import * as R from "./rules.js";
     const care = $("care");
     const decorate = $("decorate");
     const dayIdx = days.indexOf(tk);
-    const missed = days.filter((k) => dayStatus(k) === "bad").length;
+    renderLog(t.getTime());
 
     if (ended) {
       care.hidden = true;
-      if (allGood) {
-        $("headline").textContent = "Cây đã lớn. Giờ là lúc trang trí.";
-        $("lede").textContent = `Hai bạn chăm đủ ${total}/${total} ngày đúng cách. Treo ngôi sao lên ngọn trước, rồi đến châu, chuông và đèn. Món ai treo, người kia thấy ngay.`;
-        decorate.hidden = false;
-        treeSvg.classList.add("decorating");
-        if (!T().decor.length) caption("Chọn một món ở bên cạnh rồi bấm lên cây.");
-      } else {
-        $("headline").textContent = "Cây đã lớn, nhưng chưa đủ khoẻ để trang trí.";
-        $("lede").textContent = `Cây được chăm đúng ${good}/${total} ngày. Cần chăm đúng tất cả các ngày thì cành mới đủ chắc để treo đồ.`;
-        decorate.hidden = true;
-        treeSvg.classList.remove("decorating");
-      }
+      $("headline").textContent = "Cây đã lớn. Giờ là lúc trang trí.";
+      $("lede").textContent = "Treo ngôi sao lên ngọn trước, rồi đến châu, chuông và đèn. Món ai treo, người kia thấy ngay.";
+      decorate.hidden = false;
+      treeSvg.classList.add("decorating");
+      if (!T().decor.length) caption("Chọn một món trong phần Trang trí cây rồi bấm lên cành.");
     } else if (notStarted) {
       care.hidden = true;
       $("headline").textContent = "Hạt giống đã sẵn sàng.";
@@ -669,20 +673,19 @@ import * as R from "./rules.js";
       care.hidden = false;
       decorate.hidden = true;
       treeSvg.classList.remove("decorating");
-      const ev = evalDay(tk);
-      const done = ev.status === "good";
-      const wrong = ev.status === "bad";
       const r = recOf(tk) || { pours: {} };
       const sl = curSlot();
       const [, slotEndMs] = R.slotRange(tk, sl);
-      $("headline").textContent = done
-        ? "Hôm nay xong rồi. Hẹn hai bạn ngày mai."
-        : wrong
-          ? "Hôm nay cây bị chăm sai."
-          : `Ngày ${dayIdx + 1} trên ${total}. Cây đang chờ hai bạn.`;
-      $("lede").textContent = missed
-        ? `Đã có ${missed} ngày chăm sai hoặc bỏ lỡ. Cây vẫn lớn tiếp, nhưng tối 23/12 sẽ không trang trí được.`
-        : `Mỗi 12 tiếng, mỗi người phải tự tưới một lần. Chăm đúng đủ ${total} ngày thì tối 23/12, lúc 18:00, hai bạn được trang trí cây.`;
+      // xong buổi này: ai cần tưới đều đã tưới, và không còn chờ bón phân
+      const turns = R.requiredPours(T(), tk).filter((q) => q.s === sl);
+      const done = !todayNeedsFeed && turns.length > 0 && turns.every((q) => R.pourState(tk, sl, (r.pours || {})[R.pourKey(sl, q.name)]) === "ok");
+      const lastTurn = sl === 1 && dayIdx === total - 1;
+      $("headline").textContent = !done
+        ? `Ngày ${dayIdx + 1} trên ${total}. Cây đang chờ hai bạn.`
+        : lastTurn
+          ? "Cây đã sẵn sàng. Hẹn hai bạn lúc 18:00."
+          : "Buổi này xong rồi. Hẹn hai bạn buổi sau.";
+      $("lede").textContent = "Mỗi 12 tiếng, mỗi người tưới một lần. Lỡ quên thì sổ ghi lại, còn cây vẫn lớn và 18:00 tối 23/12 hai bạn vẫn trang trí được.";
 
       // nước: lượt của mình trong buổi này
       const b = waterBand(tk, sl);

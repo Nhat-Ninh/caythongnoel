@@ -1,5 +1,5 @@
 import { Redis } from "@upstash/redis";
-import { dayKey, seasonDays, seasonEnd, parseKey, allGood, slotOf } from "../rules.js";
+import { dayKey, seasonDays, seasonEnd, parseKey, slotOf } from "../rules.js";
 
 export const redis = new Redis({
   url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL,
@@ -71,5 +71,3 @@ export function seasonInfo(start, now = new Date()) {
   const days = seasonDays(start);
   return { end, today, slot: slotOf(now).s, days, ended: now >= end, active: now < end && days.includes(today) };
 }
-
-export { allGood };

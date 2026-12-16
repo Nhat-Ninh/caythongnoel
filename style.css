@@ -337,10 +337,11 @@ h3 {
 }
 .day.good { background: var(--fir); border-color: var(--fir); color: #cfe3d8; }
 .day.good b { color: #fff; }
-.day.bad { background: #f4dedc; border-color: var(--berry); color: var(--berry); }
-.day.bad b { color: var(--berry); }
+.day.bad { background: #fbe9c6; border-color: #c98a1b; color: #714700; }
+.day.bad b { color: #714700; }
 .day.today { border-color: var(--ink); border-width: 2px; background: #fff; }
 .day.today.good { background: var(--fir); }
+.day.today.bad { background: #fbe9c6; }
 .day.final b::after { content: " ★"; font-size: 0.7em; color: var(--candle); }
 
 .legend {
@@ -355,8 +356,13 @@ h3 {
 .dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; display: inline-block; margin-left: 0.4rem; }
 .dot:first-child { margin-left: 0; }
 .dot.good { background: var(--fir); }
-.dot.bad { background: var(--berry); }
+.dot.bad { background: #c98a1b; }
 .dot.today { background: #fff; border: 2px solid var(--ink); }
+
+.care-log p { margin: 0; color: var(--ink-soft); font-size: 0.9375rem; }
+.care-log ul { list-style: none; margin: 0.6rem 0 0; padding: 0; font-size: 0.9375rem; }
+.care-log li { padding: 0.45rem 0; border-top: 1px solid #c9d3d1; }
+.care-log b { display: inline-block; min-width: 3.4rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---------- Decorating ---------- */
 

@@ -8,7 +8,7 @@ Hai người cùng chăm một cây thông đến tối 23/12 (18:00 giờ Việ
 - Trong mỗi buổi, **mỗi người** phải tự tưới một lần: giữ nút để rót, thả tay khi mực nước nằm trong vạch sáng. Quá vạch là úng rễ.
 - Vào cây khi buổi chỉ còn dưới 2 tiếng thì buổi đó chưa bắt buộc với bạn.
 - Bón phân một lần vào ngày lá kim ngả vàng (15, 18, 21/12), ai bón cũng được. Bón vào ngày lá còn xanh là bón thừa.
-- Chăm đúng **tất cả** các ngày thì tối 23/12 hai người được trang trí cây và tải ảnh về.
+- Quên hoặc chăm sai thì sổ ghi lại ai và hôm nào. Cây vẫn lớn theo ngày, và tối 23/12 hai người **luôn** được trang trí cây và tải ảnh về.
 
 ## Cách dùng
 

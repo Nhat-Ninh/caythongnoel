@@ -1,4 +1,4 @@
-import { redis, keys, newCode, cleanName, readTree, publish, touch, seasonInfo, allGood, CODE_RE } from "./_store.js";
+import { redis, keys, newCode, cleanName, readTree, publish, touch, seasonInfo, CODE_RE } from "./_store.js";
 import { seasonStartFor, waterBand, isFeedDay, pourKey, MAX_MEMBERS } from "../rules.js";
 
 const json = (data, status = 200) =>
@@ -95,8 +95,6 @@ export async function POST(request) {
     case "decor-remove":
     case "decor-clear": {
       if (!s.ended) return fail("Tối 23/12 mới được trang trí.", 409);
-      const tree = await readTree(code);
-      if (!allGood(tree, Date.now())) return fail("Cây chưa được chăm đúng đủ các ngày nên chưa trang trí được.", 409);
       if (body.action === "decor-clear") await redis.del(k.decor);
       else if (body.action === "decor-remove") await redis.hdel(k.decor, String(body.id || ""));
       else {
